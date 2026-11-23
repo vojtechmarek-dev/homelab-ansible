@@ -2,8 +2,10 @@ services:
   watchtower:
     # The maintained continuation of containrrr/watchtower, which was archived
     # upstream after its last release in Nov 2023. Same binary and the same
-    # com.centurylinklabs.watchtower.* labels, so the opt-outs on Caddy and
-    # qBittorrent keep working.
+    # com.centurylinklabs.watchtower.* labels, so the opt-out on Caddy keeps
+    # working. Never opt out a container that shares another's network
+    # namespace (network_mode: service:/container:): Watchtower then cannot
+    # recreate it when the parent is replaced, and it is left without a network.
     image: nickfedor/watchtower:latest
     container_name: watchtower
     volumes:

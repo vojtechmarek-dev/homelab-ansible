@@ -36,16 +36,23 @@ services:
 
   # --- 2. The Downloader ---
   qbittorrent:
-    # Pinned and excluded from Watchtower. qbit_manage exits every run against
-    # a qBittorrent newer than its supported range, so an unattended :latest
-    # bump (5.3.0, Oct 2026) silently stopped all reclaim for about three weeks.
-    # Bump by hand, only once a qbit_manage *release* supports the new version.
+    # Pinned to a version. qbit_manage exits every run against a qBittorrent
+    # newer than its supported range, so an unattended :latest bump (5.3.0,
+    # Oct 2026) silently stopped all reclaim for about three weeks. Bump by
+    # hand, only once a qbit_manage *release* supports the new version.
+    #
+    # Deliberately NOT opted out of Watchtower. This container lives in
+    # gluetun's network namespace, and when Watchtower replaces gluetun it
+    # recreates the containers attached to it, but skips any it is told to
+    # ignore. An opted-out qBittorrent was left pointing at the deleted gluetun
+    # (Nov 2026): no network, a 502 on the web UI, and it could not start again.
+    # The pin is what blocks a version bump; with it, Watchtower can at most
+    # pull a rebuild of the same version.
     image: lscr.io/linuxserver/qbittorrent:5.3.0
     container_name: qbittorrent
     network_mode: "service:gluetun" # TRAFFIC GOES THROUGH VPN
     labels:
       - deunhealth.restart.on.unhealthy=true # Enable deunhealth monitoring
-      - com.centurylinklabs.watchtower.enable=false
     environment:
       - PUID=1000
       - PGID=1000
