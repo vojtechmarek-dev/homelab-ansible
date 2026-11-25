@@ -244,12 +244,15 @@ The playbooks currently include the following roles:
 - **docker**: Configuration of Docker service including installing needed packages.
 - **ssh_security**: SSH hardening (used by `server_harden.yml`).
 - **docker_stack**: Generic docker-compose stack deployer used by every play in `apps.yml`.
-- **caddy / nextcloud / tailscale / borgbackup / borgmatic**: services with bespoke logic
+- **caddy / nextcloud / tailscale / borgmatic**: services with bespoke logic
   (image builds, post-deploy `occ`, sysctl, cron) that the generic role can't cover; each
   is driven by a thin `server_<name>.yml`.
 - **disk_alert**: Gotify push when a filesystem drops below a free-space threshold, plus a
   recovery message. Edge-triggered via state files under `/var/lib/disk-alert`, so a full
-  disk notifies once rather than on every cron run. Driven by `server_disk_alert.yml`.
+  disk notifies once rather than on every cron run. On hosts with `disk_alert_smart: true`
+  (bare metal only — `homelab-thinkcentre`), it also runs `smartd`, which self-tests the
+  disks and pushes any health failure to Gotify, repeated daily until fixed. Driven by
+  `server_disk_alert.yml`.
 
 
 # Adding a New Service to the Homelab
@@ -289,18 +292,17 @@ use the same passphrase, stored in the vault as `secrets.borgbackup_password`.
 | Writer | Driver | Schedule | Sources | Destination |
 |---|---|---|---|---|
 | `kuzelovlab` | Borgmatic (Docker, `b3vis/borgmatic`) — `server_borgmatic.yml` | daily 04:00 | `/srv`, `/srv_fast`, `/mnt/samba_share` + pre-backup DB dumps (Authentik, Mealie, Seafile) to `/srv/database_dumps` | `ssh://borg@<thinkcentre TS IP>/mnt/backup_tank/kuzelovlab` (pushed over Tailscale) |
-| `homelab-thinkcentre` (a) | Borgmatic (Docker) — `server_borgmatic.yml` | daily 05:00 | `/srv`, the host's `/etc` (mounted into the container at `/host/etc`, so stored as `host/etc`) + pre-backup DB dump (Journiv) to `/srv/database_dumps` | local `/mnt/backup_tank/local_borg_repo` |
-| `homelab-thinkcentre` (b) | System `borg` + cron + bash script — `server_borgbackup.yml` (`roles/borgbackup`) | daily 02:30 | `/srv` | same local repo `/mnt/backup_tank/local_borg_repo` |
+| `homelab-thinkcentre` | Borgmatic (Docker) — `server_borgmatic.yml` | daily 05:00 | `/srv`, the host's `/etc` (mounted into the container at `/host/etc`, so stored as `host/etc`) + pre-backup DB dump (Journiv) to `/srv/database_dumps` | local `/mnt/backup_tank/local_borg_repo` |
 | `medialab` | `rsync` over SSH + cron — `server_medialab_config_sync.yml` | daily 02:30 | `/srv/medialab/config` + JellyStat dump to `/srv/medialab/db_dumps` | `kuzelovlab:/srv/medialab-backup`, which sits inside kuzelovlab's Borg source and therefore reaches the remote repo on the 04:00 run |
 
 Notes:
 
 - `homelab-thinkcentre` is also the **receiver** for `kuzelovlab`'s remote pushes — that side is configured by `server_prepare_remote_borg_backup.yml` (creates `borg` user + authorized key + target dir). The key is limited to `borg serve` on that one repository, with no shell, pty or forwarding; it is not append-only, because kuzelovlab prunes and compacts the repository itself.
-- Both layers on `homelab-thinkcentre` write to the same repo path; pick whichever archive name is freshest at restore time.
+- `homelab-thinkcentre`'s own repository is on the same machine as its data. It survives a failed system disk, not the loss of the whole box.
 - Retention on both Borgmatic configs: `7 daily / 4 weekly / 6 monthly`, applied to every archive in the repository whatever its name (`match_archives: 'sh:*'`).
 - Borgmatic archives are named `<inventory hostname>-<timestamp>`. Archives made before Nov 2026 start with a container ID instead; they age out under the same retention.
 - On `homelab-thinkcentre`, archives made before Nov 2026 hold the borgmatic container's own `/etc` under `etc/`, not the host's.
-- Healthchecks.io pings on success: `secrets.kuzelovlab_borg_healtcheck_url` (kuzelovlab) and `secrets.healthcheck_borg_url` (homelab-thinkcentre + the system script).
+- Healthchecks.io pings on success: `secrets.kuzelovlab_borg_healtcheck_url` (kuzelovlab) and `secrets.healthcheck_borg_url` (homelab-thinkcentre).
 - **`medialab` has no Borg repository of its own, by design.** Its primary data (`/data` — ~2 TB of media and torrents) is re-downloadable and deliberately unprotected; the only irreplaceable state is ~1.4 GB of application config. A second repo, container, key exchange and monitoring surface was not worth that, so medialab piggybacks on kuzelovlab's existing backup and inherits its encryption, deduplication, off-site shipping and retention. The SSH key exchange is automated inside the playbook (generated on medialab, authorised on kuzelovlab as the unprivileged `mediasync` user) — there is no key to paste into the vault.
 - The medialab sync runs at 02:30, ahead of kuzelovlab's 04:00 Borg run, so each night's config is in place before Borg reads it.
 
@@ -361,29 +363,29 @@ If a database container starts on an empty volume (it should not, because `/srv*
 
 ## Scenario B — `homelab-thinkcentre` lost (bare-metal Lenovo)
 
-This is the harder case: the box is also the backup target for `kuzelovlab`. As long as the **external backup-tank disk survives**, both layers are recoverable.
+This is the harder case: the box is also the backup target for `kuzelovlab`. As long as the **backup-tank disk survives**, both repositories on it — this host's own and `kuzelovlab`'s off-site copy — are recoverable.
+
+The layout below is the current one (checked against `/etc/fstab` in Nov 2026): no LVM anywhere, `/srv` on the root filesystem, the backup tank a plain ext4 partition mounted by UUID. `provisioning/homelab-lvm.yml` describes an older layout and is not part of this recovery.
 
 ```bash
-# 1. Reinstall Debian on the internal SSD with the original partitioning:
-#    EFI (512MB) + /boot (1GB, ext4) + / (50GB, ext4). Leave the rest unallocated.
-#    Reattach the external backup-tank drive (do NOT format it).
+# 1. Reinstall Debian on the internal SSD: EFI (vfat) + / (ext4) + swap.
+#    /srv lives on /, so there is nothing else to create.
+#    Reattach the backup-tank disk (do NOT format it).
 
 # 2. Bootstrap
 ansible-playbook server_basic_config.yml --limit homelab-thinkcentre -k -K --ask-vault-pass
 ansible-playbook server_user.yml         --limit homelab-thinkcentre -k -K --ask-vault-pass
 ansible-playbook server_harden.yml       --limit homelab-thinkcentre     -K --ask-vault-pass
 
-# 3. Recreate the internal LVM layout (var/home/srv) — destructive
-ansible-playbook provisioning/homelab-lvm.yml --limit homelab-thinkcentre -K --ask-vault-pass
+# 3. (No storage provisioning: see the layout note above.)
 
-# 4. Bring the external backup-tank disk back online (LVM activation; do NOT mkfs)
+# 4. Bring the backup-tank disk back online (do NOT mkfs)
 ssh ansible-manager@homelab-thinkcentre
-sudo apt install -y lvm2 borgbackup
-sudo vgscan && sudo vgchange -ay
+sudo apt install -y borgbackup
+sudo blkid                       # find the backup disk's ext4 partition and its UUID
 sudo mkdir -p /mnt/backup_tank
-# replace <vg>/<lv> with what `lvs` shows for the backup tank
-sudo mount /dev/<vg>/<lv> /mnt/backup_tank
-# add it to /etc/fstab so it persists across reboots
+echo 'UUID=<uuid> /mnt/backup_tank ext4 defaults,noatime,nofail 0 2' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload && sudo mount /mnt/backup_tank
 exit
 
 # 5. Restore /srv from the LOCAL Borg repo. The old host's /etc comes back as
@@ -405,15 +407,21 @@ ansible-playbook apps.yml                       --limit homelab-thinkcentre -K -
 ansible-playbook server_caddy.yml               --limit homelab-thinkcentre -K --ask-vault-pass
 ansible-playbook server_nextcloud.yml                                       -K --ask-vault-pass
 
-# 8. Re-arm both backup layers + the remote-receiver side
+# 8. Re-arm this host's backup and the receiver side for kuzelovlab
 ansible-playbook server_prepare_remote_borg_backup.yml -K --ask-vault-pass   # restores borg user + authorized_keys + target dir
 ansible-playbook server_borgmatic.yml  --limit homelab-thinkcentre -K --ask-vault-pass
-ansible-playbook server_borgbackup.yml                              -K --ask-vault-pass
 
 sudo reboot
 ```
 
-If the external disk is gone too, restart `kuzelovlab`'s backup chain from scratch (`borg init` will run automatically via the `borgbackup` role; the first `kuzelovlab` push will reinitialize the remote repo). All historical archives are lost.
+If the backup-tank disk is gone too, all historical archives are lost and both repositories have to be created again before the next nightly run. Neither playbook does it; borgmatic only creates a repository when asked:
+
+```bash
+# on homelab-thinkcentre — this host's local repository
+sudo docker exec borgmatic borgmatic repo-create --encryption repokey
+# on kuzelovlab — its off-site repository on this host (over Tailscale)
+sudo docker exec borgmatic borgmatic repo-create --encryption repokey
+```
 
 ## Scenario C — `medialab` VM lost (media stack)
 
@@ -493,3 +501,45 @@ In normal restores the database container's data dir (`/srv/<service>/postgres` 
 - [ ] AdGuard rewrites resolve the LAN URLs to the host IP (split-horizon DNS).
 - [ ] Tailscale: node visible in admin, advertised routes (kuzelovlab) re-accepted.
 - [ ] First scheduled Borgmatic run pings Healthchecks.io successfully (next cron tick after restore).
+
+## Restore drill
+
+Healthchecks.io only proves that a backup *ran*. This proves that it restores. Repeat it twice a year and after any change to the backup chain (borgmatic image, repository, passphrase, the receiver key). Run it during the day: a drill that overlaps the 04:00 / 05:00 backups competes with them for the repository lock. Nothing touches live data. Files are extracted into the borgmatic container's own `/tmp`, and the dumps load into a throwaway Postgres.
+
+```bash
+# --- on kuzelovlab: the off-site repository, read over Tailscale through the restricted key ---
+sudo docker exec borgmatic borgmatic repo-list --last 3            # one archive per night
+sudo docker exec borgmatic mkdir -p /tmp/drill
+sudo docker exec borgmatic borgmatic extract --archive latest --path srv/database_dumps --destination /tmp/drill
+sudo docker exec borgmatic diff -rq /tmp/drill/srv/database_dumps /srv/database_dumps && echo DUMPS IDENTICAL
+
+# Immich writes its own DB backup at 02:00; check last night's survived intact
+F=$(sudo ls -t /srv/immich/library/backups | head -1)
+sudo docker exec borgmatic borgmatic extract --archive latest --path "srv/immich/library/backups/$F" --destination /tmp/drill
+sudo docker exec borgmatic gzip -t "/tmp/drill/srv/immich/library/backups/$F" && echo IMMICH DUMP OK
+
+# Load the Authentik dump into a throwaway Postgres and compare a row count with live
+sudo docker run -d --name drill-pg -e POSTGRES_PASSWORD=drill postgres:16-alpine   # give it ~10 s
+sudo docker exec drill-pg psql -U postgres -c 'CREATE ROLE authentik' -c 'CREATE DATABASE authentik OWNER authentik'
+sudo docker exec borgmatic cat /tmp/drill/srv/database_dumps/authentik.sql | sudo docker exec -i drill-pg psql -U postgres -d authentik -v ON_ERROR_STOP=1 -q
+sudo docker exec drill-pg psql -U postgres -d authentik -tc 'SELECT count(*) FROM authentik_core_user'
+sudo docker exec authentik-postgresql-1 psql -U authentik -d authentik -tc 'SELECT count(*) FROM authentik_core_user'
+sudo docker rm -f drill-pg && sudo docker exec borgmatic rm -rf /tmp/drill
+
+# --- on homelab-thinkcentre: the local repository ---
+sudo docker exec borgmatic mkdir -p /tmp/drill
+sudo docker exec borgmatic borgmatic extract --archive latest --path srv/database_dumps --path host/etc/fstab --destination /tmp/drill
+sudo docker exec borgmatic diff /tmp/drill/host/etc/fstab /host/etc/fstab && echo FSTAB IDENTICAL
+sudo docker run -d --name drill-pg -e POSTGRES_PASSWORD=drill postgres:16-alpine   # give it ~10 s
+# pg_dumpall -c drops before it creates, so "database/role ... does not exist" errors are expected
+sudo docker exec borgmatic cat /tmp/drill/srv/database_dumps/journiv.sql | sudo docker exec -i drill-pg psql -U postgres -q
+sudo docker exec drill-pg psql -U postgres -d journiv_prod -tc 'SELECT count(*) FROM entry'
+sudo docker exec journiv-postgres-db psql -U journiv -d journiv_prod -tc 'SELECT count(*) FROM entry'
+sudo docker rm -f drill-pg && sudo docker exec borgmatic rm -rf /tmp/drill
+```
+
+Pass: every comparison reports identical or equal counts, and the Authentik load finishes without an error.
+
+| date | result |
+|---|---|
+| 2026-11-24 | Pass on both hosts. kuzelovlab: dumps identical, Immich backup intact, Authentik 7 users = 7 live. thinkcentre: fstab identical, Journiv 32 tables, 44 entries = 44 live. |

@@ -61,7 +61,7 @@ server_*.yml         bespoke services and host setup
 experimental_*.yml   not wired into site.yml; promote or delete
 provisioning/        one-time destructive disk/LVM setup — see Hard rules
 roles/               base user docker ssh_security docker_stack caddy tailscale
-                     borgbackup borgmatic disk_alert
+                     borgmatic disk_alert
 templates/<service>/ Jinja2 compose + config templates, one directory per service
 host_vars/           per-host facts (currently Tailscale IPs, subnet advertisement)
 ```

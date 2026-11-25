@@ -1,0 +1,27 @@
+#!/bin/sh
+# Managed by Ansible — roles/disk_alert/templates/smartd-gotify.sh.j2
+# Edits here will be overwritten.
+#
+# smartd runs this (-M exec in /etc/smartd.conf) whenever a disk reports a
+# problem: failing health check, failing attribute, new errors in the error or
+# self-test log, pending or uncorrectable sectors. smartd passes the details in
+# SMARTD_* environment variables.
+
+set -u
+
+GOTIFY_URL="{{ disk_alert_gotify_url }}"
+GOTIFY_TOKEN="{{ disk_alert_gotify_token }}"
+HOSTNAME_SHORT="$(hostname -s 2>/dev/null || hostname)"
+
+# No token configured yet: do nothing, same as the free-space alert.
+[ -n "$GOTIFY_TOKEN" ] || exit 0
+
+# Priority 10, above the free-space alert's {{ disk_alert_priority }}: a disk that reports
+# its own failure is more urgent than one that is filling up.
+#
+# --form-string, not -F: the message comes from the drive and smartd, and -F
+# would treat a value starting with @ or < as a file to upload.
+curl -fsS -m 10 -X POST "$GOTIFY_URL/message?token=$GOTIFY_TOKEN" \
+    --form-string "title=Disk health: $HOSTNAME_SHORT ${SMARTD_DEVICESTRING:-${SMARTD_DEVICE:-unknown disk}}" \
+    --form-string "message=${SMARTD_FAILTYPE:-unknown}: ${SMARTD_MESSAGE:-no details}" \
+    --form-string "priority=10" >/dev/null 2>&1 || true

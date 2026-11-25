@@ -187,6 +187,7 @@
   hosts: samba_servers
   become: true
   gather_facts: false
+  tags: samba
   vars:
     stack_name: samba
     stack_path: /srv/samba
@@ -196,7 +197,14 @@
     stack_dir_group: users
     stack_extra_dirs:
       - /mnt/samba_share
-      - /mnt/samba_share/public
+    stack_dirs:
+      # Owned by the UID/GID the container forces on every client write (see
+      # the compose template); with root as owner the share would be read-only
+      # at its top level. Not recursive: the files inside were chowned once by
+      # hand when the image changed from dperson/samba, which wrote them as its
+      # own internal user:
+      #   sudo docker stop samba && sudo chown -R 1000:1000 /mnt/samba_share/public
+      - { path: /mnt/samba_share/public, owner: "1000", group: "1000", mode: "0775" }
     samba_share_path: /mnt/samba_share/public
     samba_user: "{{ secrets.samba_user }}"
     samba_password: "{{ secrets.samba_password }}"
@@ -261,7 +269,7 @@
     - docker_stack
 
 - name: Deploy Watchtower
-  hosts: tailscale_servers
+  hosts: docker_nodes
   become: true
   gather_facts: false
   # Tagged so a change to the updater can go out on its own, without also

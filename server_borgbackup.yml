@@ -1,6 +1,0 @@
----
-- name: Install and Configure BorgBackup
-  hosts: homelab-thinkcentre
-  become: true
-  roles:
-    - borgbackup

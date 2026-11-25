@@ -1,5 +1,7 @@
 ---
-# Gotify push when a filesystem runs low on free space.
+# Gotify push when a filesystem runs low on free space, and — on hosts with
+# disk_alert_smart: true in host_vars — when a disk reports a health problem
+# (smartd).
 #
 # Run:  ansible-playbook server_disk_alert.yml --ask-vault-pass -K
 #

@@ -97,9 +97,13 @@ all:
         kuzelovlab:
         homelab-thinkcentre:
 
+    # Hosts that run Tailscale as a Docker container (server_tailscale.yml).
+    # homelab-thinkcentre is deliberately absent: it runs Tailscale bare-metal
+    # (server_tailscale_baremetal.yml), and a second tailscaled in a container
+    # would fight the host's for tailscale0 — which site.yml would otherwise
+    # deploy on every full run.
     tailscale_servers:
       hosts:
-        homelab-thinkcentre:
         homelab-pi:
         kuzelovlab:
         medialab:

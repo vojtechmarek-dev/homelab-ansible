@@ -1,0 +1,15 @@
+# Managed by Ansible — roles/disk_alert/templates/smartd.conf.j2
+# Edits here will be overwritten.
+#
+# One line for every disk smartd can find (DEVICESCAN):
+#   -a            health status, failing attributes, error and self-test logs,
+#                 pending / offline-uncorrectable sector counts
+#   -o on -S on   the drive's own offline data collection and attribute autosave
+#   -n standby,q  never spin up a sleeping disk just to poll it, and do not log
+#                 each skipped poll
+#   -s ...        self-test schedule (disk_alert_smart_selftests)
+#   -m <nomailer> no mail on this host; -M exec hands every warning to the hook,
+#                 which pushes it to Gotify
+#   -M daily      repeat a warning once a day while the problem persists, so a
+#                 failing disk cannot be forgotten after a single notification
+DEVICESCAN -a -o on -S on -n standby,q -s {{ disk_alert_smart_selftests }} -m <nomailer> -M daily -M exec {{ disk_alert_smart_script_path }}

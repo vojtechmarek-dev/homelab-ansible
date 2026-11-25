@@ -29,8 +29,7 @@ archive_name_format: '{{ inventory_hostname }}-{now:%Y-%m-%dT%H:%M:%S.%f}'
 # name. Left unset, borgmatic derives the pattern from archive_name_format, so
 # archives written under an earlier name (the container-ID prefix used until
 # Nov 2026) would never be pruned. Correct only while this repository has a
-# single writer: roles/borgbackup targets the same path, and scheduling its
-# script again would put its archives under this retention policy too.
+# single writer.
 match_archives: 'sh:*'
 
 # --- RETENTION POLICY ---

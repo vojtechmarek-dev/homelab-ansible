@@ -1,0 +1,9 @@
+---
+- name: Restart smartd
+  ansible.builtin.service:
+    # Debian's unit name; smartd.service is an alias of it.
+    name: smartmontools
+    state: restarted
+  # See the matching task: the unit does not exist during a --check run on a
+  # host where smartmontools is not installed yet.
+  when: not ansible_check_mode

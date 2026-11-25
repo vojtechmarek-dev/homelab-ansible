@@ -30,3 +30,40 @@
     user: root
     job: "{{ disk_alert_script_path }}"
     cron_file: disk-alert
+
+# --- Disk health (SMART), only where disk_alert_smart is true ---
+
+- name: Install smartmontools
+  ansible.builtin.apt:
+    name: smartmontools
+    state: present
+  when: disk_alert_smart | bool
+
+- name: Deploy the smartd-to-Gotify hook
+  ansible.builtin.template:
+    src: smartd-gotify.sh.j2
+    dest: "{{ disk_alert_smart_script_path }}"
+    owner: root
+    group: root
+    # 0700 for the same reason as the disk alert script: it holds the token.
+    mode: '0700'
+  when: disk_alert_smart | bool
+
+- name: Deploy the smartd configuration
+  ansible.builtin.template:
+    src: smartd.conf.j2
+    dest: /etc/smartd.conf
+    owner: root
+    group: root
+    mode: '0644'
+  when: disk_alert_smart | bool
+  notify: Restart smartd
+
+- name: Ensure smartd is enabled and running
+  ansible.builtin.service:
+    name: smartmontools
+    enabled: true
+    state: started
+  # In --check mode the package is not really installed, so the unit does not
+  # exist yet and this would fail.
+  when: disk_alert_smart | bool and not ansible_check_mode

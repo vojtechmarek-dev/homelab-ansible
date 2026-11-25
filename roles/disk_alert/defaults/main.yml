@@ -30,3 +30,18 @@ disk_alert_priority: 8
 
 disk_alert_script_path: /usr/local/bin/disk-alert.sh
 disk_alert_state_dir: /var/lib/disk-alert
+
+# --- Disk health (SMART) ---
+# Off by default: only bare-metal hosts have disks that report SMART. The
+# Proxmox VMs see virtual disks (the Proxmox host watches the real ones and
+# notifies on its own), and the Pi has none worth watching. Enabled per host in
+# host_vars.
+disk_alert_smart: false
+
+# smartd self-test schedule, in smartd's T/MM/DD/d/HH form: a short test daily
+# at 01:00, a long one on the first Saturday of the month at 09:00. The long
+# test reads the whole surface and takes hours on a large HDD, so it starts in
+# the morning to finish well before the night's backups write to that disk.
+disk_alert_smart_selftests: "(S/../.././01|L/../0[1-7]/6/09)"
+
+disk_alert_smart_script_path: /usr/local/bin/smartd-gotify.sh

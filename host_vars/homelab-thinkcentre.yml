@@ -14,3 +14,8 @@ gotify_url: "http://{{ hostvars['kuzelovlab'].host_tailscale_ip }}:8085"
 disk_alert_paths:
   - /
   - /mnt/backup_tank
+
+# Bare metal: smartd watches the internal SSD and the backup disk's health and
+# pushes failures to Gotify (roles/disk_alert). This box holds both Borg
+# repositories, so a dying disk here is the one that must not go unnoticed.
+disk_alert_smart: true

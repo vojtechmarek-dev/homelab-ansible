@@ -25,6 +25,12 @@ services:
   # AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS. The default (127/8, 10/8, 172.16/12,
   # 192.168/16) already covers Caddy on the `proxy` bridge, so it is left unset;
   # setting it would *replace* that list, not extend it.
+  #
+  # AUTHENTIK_WEB__BASE_URL (accepted since 2026.8, announced as required from
+  # 2026.11) is scheme + host only; subpaths would go in AUTHENTIK_WEB__PATH.
+  # It only seeds the Base URL system setting (System > Settings) when that is
+  # still empty, and is ignored once the setting holds a value. Set on both
+  # containers because the docs do not say which one does the seeding.
   server:
     image: ghcr.io/goauthentik/server:{{ authentik_version }}
     restart: unless-stopped
@@ -37,6 +43,7 @@ services:
       AUTHENTIK_POSTGRESQL__USER: authentik
       AUTHENTIK_POSTGRESQL__PASSWORD: {{ secrets.authentik_db_password }}
       AUTHENTIK_SECRET_KEY: {{ secrets.authentik_secret_key }}
+      AUTHENTIK_WEB__BASE_URL: https://auth.{{ domain }}
     volumes:
       # Local file storage root since 2025.12 (uploaded media in /data/media).
       - {{ config_path }}/data:/data
@@ -62,6 +69,7 @@ services:
       AUTHENTIK_POSTGRESQL__USER: authentik
       AUTHENTIK_POSTGRESQL__PASSWORD: {{ secrets.authentik_db_password }}
       AUTHENTIK_SECRET_KEY: {{ secrets.authentik_secret_key }}
+      AUTHENTIK_WEB__BASE_URL: https://auth.{{ domain }}
     user: root
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
