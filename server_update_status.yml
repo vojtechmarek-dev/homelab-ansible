@@ -1,0 +1,29 @@
+---
+# A quiet "this host needs OS patching" indicator: an `update-status` container
+# on every host that turns unhealthy in Dockhand when a reboot is pending (a
+# new kernel installed but not running), a security update is available but
+# not installed, or apt is broken. Deliberately no notification — it is there
+# to see when looking at Dockhand. The reason is in
+# /var/lib/update-status/status on the host.
+#
+# Run:  ansible-playbook server_update_status.yml --ask-vault-pass -K
+# Act on what it shows with server_patch.yml.
+#
+# A playbook rather than an apps.yml play because half of it is host-side: a
+# systemd timer computes the state (roles/update_status) and the container only
+# reads the result.
+
+- name: Deploy the OS patch status indicator
+  hosts: docker_nodes
+  become: true
+  gather_facts: false
+  vars:
+    stack_name: update-status
+    stack_path: /srv/update-status
+    stack_compose_template: update-status/docker-compose.yml.j2
+    stack_recreate: auto
+  roles:
+    # First: it creates the directory the container mounts and writes the
+    # first status file. update_status_dir comes from its defaults.
+    - update_status
+    - docker_stack

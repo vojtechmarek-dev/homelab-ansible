@@ -6,6 +6,10 @@ host_tailscale_ip: "100.124.191.123"
 # so they join the tailnet without advertising any route.
 home_lan_subnet: "{{ secrets.tailscale_home_lan_subnet }}"
 
+# Lets Watchtower on this host use root's registry logins. Zendo's image is
+# private, and without this its nightly update would be denied.
+watchtower_docker_config_dir: /root/.docker
+
 # Filesystems the disk_alert role watches on this host (role default: only /).
 # These are separate volumes, so watching / says nothing about them: /srv holds
 # the Immich library and every app's config, /srv_fast the databases, and

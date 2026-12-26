@@ -56,6 +56,9 @@ commands:
           - sh -c "docker exec seafile-mysql sh -c 'mariadb-dump -u root
             -p\$MYSQL_ROOT_PASSWORD --all-databases' >
             /srv/database_dumps/seafile.sql"
+          # SQLite, so the copy stays in its data directory, which is part of
+          # /srv_fast: /srv_fast/zendo/data/backup/zendo.db
+          - docker exec zendo node scripts/backup.mjs
 
     - after: error
       when:

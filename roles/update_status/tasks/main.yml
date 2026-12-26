@@ -1,0 +1,54 @@
+---
+# Host side of the OS patch indicator (server_update_status.yml). The check
+# needs apt and /run/reboot-required, so it runs on the host; the
+# update-status container only reads the file it writes.
+
+- name: Create the status directory
+  ansible.builtin.file:
+    path: "{{ update_status_dir }}"
+    state: directory
+    owner: root
+    group: root
+    # World-readable: the container reads it as nobody.
+    mode: '0755'
+
+- name: Deploy the status script
+  ansible.builtin.template:
+    src: update-status.sh.j2
+    dest: /usr/local/sbin/update-status
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy the systemd service and timer
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - update-status.service
+    - update-status.timer
+  register: update_status_units
+
+# In --check mode the units are not really written, so systemd does not know
+# them and these would fail.
+- name: Enable the timer
+  ansible.builtin.systemd:
+    name: update-status.timer
+    enabled: true
+    # A started timer keeps its old schedule until restarted.
+    state: "{{ 'restarted' if update_status_units.changed else 'started' }}"
+    daemon_reload: true
+  when: not ansible_check_mode
+
+# The hourly schedule counts from the service's last run, so it needs one run
+# to count from. It also means the container finds a status file on its first
+# health check.
+- name: Write the status now
+  ansible.builtin.systemd:
+    name: update-status.service
+    state: started
+  changed_when: false
+  when: not ansible_check_mode

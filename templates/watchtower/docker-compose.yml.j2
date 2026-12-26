@@ -11,8 +11,17 @@ services:
     volumes:
       # Critical: Needs access to the Docker socket to control other containers
       - /var/run/docker.sock:/var/run/docker.sock
+{% if watchtower_docker_config_dir is defined %}
+      # Registry logins, needed to update private images. The directory, not
+      # config.json itself: a new login replaces the file, and a single-file
+      # mount would keep showing the old one.
+      - {{ watchtower_docker_config_dir }}:/docker-config:ro
+{% endif %}
     environment:
       - TZ=Europe/Prague
+{% if watchtower_docker_config_dir is defined %}
+      - DOCKER_CONFIG=/docker-config
+{% endif %}
       - WATCHTOWER_CLEANUP=true # Delete old images after update
       # 03:00 daily (6-field cron). Chosen to stay clear of the jobs that read a
       # database through a running container — Immich's own dump at 02:00,

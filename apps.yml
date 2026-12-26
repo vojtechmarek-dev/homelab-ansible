@@ -43,9 +43,9 @@
     # across a skip). To catch up from an older version, step through the
     # latest patch of each series with `-e authentik_version=<x>`, waiting for
     # the server to report healthy between steps:
-    #   2025.10.4 -> 2025.12.6 -> 2026.2.7 -> 2026.5.8 -> 2026.8.5
+    #   2025.10.4 -> 2025.12.6 -> 2026.2.7 -> 2026.5.8 -> 2026.8.7 -> 2026.11.1
     # Downgrade is unsupported; take a pg_dump before every step.
-    authentik_version: "2026.8.5"
+    authentik_version: "2026.11.1"
     # Not 'always': the role's handler would force-recreate the stack seconds
     # after the new image started, killing the worker mid-migration.
     stack_recreate: auto
@@ -153,6 +153,31 @@
     domain: zen132.cz
     app_data_path: /srv/mealie/data
     db_path: /srv_fast/mealie/db
+  roles:
+    - docker_stack
+
+- name: Deploy Zendo Home Library
+  hosts: kuzelovlab
+  become: true
+  gather_facts: false
+  tags: zendo
+  vars:
+    stack_name: zendo
+    stack_path: /srv/zendo
+    stack_compose_template: zendo/docker-compose.yml.j2
+    # Installs a new version right away. Otherwise it waits for Watchtower.
+    stack_pull: always
+    # The package is private. Same GitHub token as the Lafayette bot
+    # (server_discord_bot_lafayette.yml); it covers every package of the account.
+    stack_registry: ghcr.io
+    stack_registry_username: "{{ secrets.github.ghcr_username }}"
+    stack_registry_password: "{{ secrets.github.ghcr_token }}"
+    stack_dirs:
+      # The image runs as uid 1000 and has no root entrypoint that could fix
+      # the ownership, so a root-owned directory would stop it from starting.
+      - { path: /srv_fast/zendo/data, owner: "1000", group: "1000", mode: "0755" }
+    domain: zen132.cz
+    data_path: /srv_fast/zendo/data
   roles:
     - docker_stack
 

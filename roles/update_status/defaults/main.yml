@@ -1,0 +1,5 @@
+---
+# Where the host-side check writes its result. The update-status container
+# bind-mounts this directory read-only (templates/update-status), so the path
+# is shared by the role and the compose template.
+update_status_dir: /var/lib/update-status

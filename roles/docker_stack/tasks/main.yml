@@ -47,6 +47,14 @@
     mode: "{{ stack_compose_mode }}"
   notify: restart stack
 
+# Written to root's Docker config, which is the one `docker compose` below reads.
+- name: "[{{ stack_name }}] Log in to the private registry"
+  community.docker.docker_login:
+    registry_url: "{{ stack_registry }}"
+    username: "{{ stack_registry_username }}"
+    password: "{{ stack_registry_password }}"
+  when: stack_registry is defined
+
 - name: "[{{ stack_name }}] Ensure stack is running"
   community.docker.docker_compose_v2:
     project_src: "{{ stack_path }}"

@@ -293,6 +293,29 @@ free -h
 htop
 ```
 
+### OS Patching
+
+Security updates install themselves daily (unattended-upgrades), but a new kernel only
+takes effect after a reboot, and nothing reboots on its own. A host that needs a reboot,
+has a security update that did not install, or has broken apt shows its `update-status`
+container as **unhealthy** in Dockhand (`server_update_status.yml`). There is no
+notification for it.
+
+```bash
+# Why is update-status unhealthy? (on that host)
+cat /var/lib/update-status/status
+
+# Patch and reboot, one host at a time, kuzelovlab last; stops at the first failure
+ansible-playbook server_patch.yml --list-hosts
+ansible-playbook server_patch.yml --ask-vault-pass -K
+
+# Away from site A: leave out its only remote route
+ansible-playbook server_patch.yml --ask-vault-pass -K --limit '!kuzelovlab'
+```
+
+The Proxmox host is not in the inventory: patch it from its web UI (Node → Updates),
+and only when on site (see §II).
+
 ### Borgmatic Backup Operations (on Kuzelovlab)
 
 ```bash

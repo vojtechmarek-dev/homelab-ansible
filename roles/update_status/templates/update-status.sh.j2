@@ -1,0 +1,66 @@
+#!/bin/sh
+# Writes this host's OS patch state to {{ update_status_dir }}/status, where the
+# update-status container's healthcheck reads it (server_update_status.yml).
+# Run by update-status.timer: two minutes after boot, then hourly.
+#
+# state=attention when any of these holds:
+#   - a reboot is pending: an update (nearly always a kernel) is installed but
+#     not running. unattended-upgrades installs Debian's security fixes on its
+#     own and never reboots, so after a kernel advisory this is the usual cause.
+#   - a security update or a new kernel is available but not installed:
+#     unattended-upgrades is not doing its job, or the kernel arrived in a
+#     stable point release rather than through the security archive.
+#   - apt itself fails (an interrupted dpkg, a broken source), which would
+#     otherwise stall every update without a sign.
+# Other pending updates (Docker, Tailscale) are counted but do not raise it:
+# they sit there between every patch run, and a flag that is always on stops
+# being looked at.
+set -eu
+
+dir='{{ update_status_dir }}'
+
+# A simulation takes no lock, so this never collides with unattended-upgrades
+# or an Ansible run. It reads the package lists apt-daily.timer refreshes; it
+# does not refresh them itself.
+if sim=$(apt-get -s -q dist-upgrade 2>&1); then
+    apt_error=
+else
+    apt_error=$(printf '%s\n' "$sim" | grep -m1 '^E:' || echo 'apt-get exited non-zero')
+fi
+
+pending=$(printf '%s\n' "$sim" | grep '^Inst ' || true)
+# Security lines name their suite, e.g. "Debian-Security:13/stable-security".
+security=$(printf '%s\n' "$pending" | grep -E '^Inst linux-image|-security' || true)
+
+count() { if [ -n "$1" ]; then printf '%s\n' "$1" | wc -l; else echo 0; fi; }
+n_total=$(count "$pending")
+n_security=$(count "$security")
+# Package names only, space-separated, so the log says what is waiting.
+security_names=$(printf '%s\n' "$security" | cut -d' ' -f2 | xargs)
+other_names=$(printf '%s\n' "$pending" | grep -vE '^Inst linux-image|-security' | cut -d' ' -f2 | xargs)
+
+if [ -e /run/reboot-required ]; then
+    reboot_pkgs=$(sort -u /run/reboot-required.pkgs 2>/dev/null | xargs)
+    reboot="yes${reboot_pkgs:+ $reboot_pkgs}"
+else
+    reboot=no
+fi
+
+state=ok
+case $reboot in yes*) state=attention ;; esac
+[ "$n_security" -eq 0 ] || state=attention
+[ -z "$apt_error" ] || state=attention
+
+# Written beside the target and renamed, so the healthcheck never reads half a file.
+tmp=$(mktemp "$dir/.status.XXXXXX")
+{
+    echo "state=$state"
+    echo "reboot_required=$reboot"
+    echo "security_pending=$n_security${security_names:+ $security_names}"
+    echo "other_pending=$((n_total - n_security))${other_names:+ $other_names}"
+    [ -z "$apt_error" ] || echo "apt_error=$apt_error"
+    echo "kernel=$(uname -r)"
+    echo "checked=$(date -Iseconds)"
+} > "$tmp"
+chmod 0644 "$tmp"
+mv -f "$tmp" "$dir/status"

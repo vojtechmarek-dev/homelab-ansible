@@ -1,0 +1,49 @@
+# Needed before the first run:
+#   - Authentik: application with the slug `zendo` and an OAuth2/OpenID provider,
+#     redirect URI https://knihy.{{ domain }}/api/auth/callback/authentik.
+#     Select a signing key and leave the encryption key empty: Zendo checks the
+#     ID token against the provider's public keys. Zendo has no roles: whoever
+#     Authentik lets in can edit everything, so bind the right people.
+#     It has to exist before Zendo starts, which reads its settings only then.
+#   - vault: zendo_oidc_client_id and zendo_oidc_client_secret (both shown on
+#     that provider in Authentik), zendo_auth_secret (openssl rand -base64 32),
+#     and optionally zendo_google_books_api_key
+#   - GitHub: nothing. The package is private; the play logs in to ghcr.io with
+#     the Lafayette bot's token.
+services:
+  zendo:
+    # Built by GitHub Actions from vojtechmarek-dev/Zendo. `latest` only moves
+    # after its tests pass, and Watchtower picks it up at 03:00. The app saves a
+    # copy of its database before an update changes it (data/backup/before-*.db).
+    image: ghcr.io/vojtechmarek-dev/zendo:latest
+    container_name: zendo
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    volumes:
+      - {{ data_path }}:/data
+    environment:
+      - TZ=Europe/Prague
+      # Has to match the address in the browser exactly, or every form in the
+      # app is rejected as a cross-site request.
+      - ORIGIN=https://knihy.{{ domain }}
+      - AUTH_SECRET={{ secrets.zendo_auth_secret }}
+      - OIDC_DISCOVERY_URL=https://auth.{{ domain }}/application/o/zendo/.well-known/openid-configuration
+      - OIDC_CLIENT_ID={{ secrets.zendo_oidc_client_id }}
+      - OIDC_CLIENT_SECRET={{ secrets.zendo_oidc_client_secret }}
+      # Optional: without the key Zendo only asks knihovny.cz and Open Library.
+      - GOOGLE_BOOKS_API_KEY={{ secrets.zendo_google_books_api_key | default('') }}
+    # Same fix as Mealie: reach Authentik through Caddy on this host instead of
+    # whatever the public name resolves to.
+    extra_hosts:
+      - "auth.{{ domain }}:host-gateway"
+    # No `ports`: only Caddy talks to it, and phones allow the camera for the
+    # barcode scanner on HTTPS only.
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

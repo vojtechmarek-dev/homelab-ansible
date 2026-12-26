@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh the OS patch status shortly after boot, then hourly
+
+[Timer]
+# After a reboot the old "reboot required" result is still on disk; refresh it
+# soon so the indicator clears without waiting an hour.
+OnBootSec=2min
+# Counts from the service's last run, so a manual run resets the hour.
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target

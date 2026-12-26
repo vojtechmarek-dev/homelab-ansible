@@ -26,8 +26,9 @@ services:
   # 192.168/16) already covers Caddy on the `proxy` bridge, so it is left unset;
   # setting it would *replace* that list, not extend it.
   #
-  # AUTHENTIK_WEB__BASE_URL (accepted since 2026.8, announced as required from
-  # 2026.11) is scheme + host only; subpaths would go in AUTHENTIK_WEB__PATH.
+  # AUTHENTIK_WEB__BASE_URL (accepted since 2026.8) is scheme + host only;
+  # subpaths would go in AUTHENTIK_WEB__PATH. Since 2026.11 authentik does not
+  # start without a Base URL, so do not remove it.
   # It only seeds the Base URL system setting (System > Settings) when that is
   # still empty, and is ignored once the setting holds a value. Set on both
   # containers because the docs do not say which one does the seeding.

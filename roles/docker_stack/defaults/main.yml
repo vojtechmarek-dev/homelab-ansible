@@ -18,6 +18,12 @@
 #   stack_compose_mode      mode of the rendered docker-compose.yml (default: 0600)
 #   stack_env_mode          mode of the rendered .env (default: 0600)
 #   stack_config_mode       default mode for stack_config_files (default: 0644)
+#   stack_registry          registry to log in to before pulling, for a stack whose
+#                             image is private, e.g. ghcr.io (default: no login).
+#                             Needs stack_registry_username and
+#                             stack_registry_password. The login stays on the host
+#                             in /root/.docker/config.json; Watchtower does not see
+#                             it unless watchtower_docker_config_dir is set there.
 
 stack_extra_dirs: []
 stack_dirs: []

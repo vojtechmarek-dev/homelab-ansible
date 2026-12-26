@@ -63,6 +63,19 @@ rsync -a --delete --delete-excluded \
     /srv/medialab/config/ "$DEST_USER@$DEST_HOST:$DEST_PATH/config/"
 rsync_status=$?
 
+# 24 = "some source files vanished before they could be transferred". In a live
+# config tree that is routine: SQLite -journal/-wal files and *arr temp files
+# come and go while rsync walks the tree. Everything else was transferred, and
+# --delete still ran (rsync skips deletion only on real I/O errors, which exit
+# 23, and 23 outranks 24 when both happen). Treating it as a failure paged
+# nightly and also aborted before the db dump sync below.
+#
+# Do not "fix" this by excluding *-wal: the WAL holds committed transactions
+# not yet checkpointed into the database, so the copy would lose data.
+if [ "$rsync_status" -eq 24 ]; then
+    rsync_status=0
+fi
+
 if [ "$rsync_status" -ne 0 ]; then
     notify_failure "rsync to $DEST_HOST exited $rsync_status"
     exit "$rsync_status"

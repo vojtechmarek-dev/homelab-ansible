@@ -1,0 +1,59 @@
+services:
+  update-status:
+    # Does nothing but carry a healthcheck. It turns this host's OS patch state
+    # into a Docker health state, so Dockhand shows a host that needs a reboot
+    # or a security update as an unhealthy container (Health column, dashboard
+    # banner) — something to see when looking, not another notification. The
+    # state is computed on the host by update-status.timer (roles/update_status),
+    # because apt and /run/reboot-required are host things.
+    image: busybox:stable
+    container_name: update-status
+    restart: unless-stopped
+    # A shell as PID 1 ignores SIGTERM; the init forwards it, so a stop or a
+    # Watchtower recreate takes a moment rather than Docker's 10 s timeout.
+    init: true
+    # Copies the status file into the container log whenever it changes, so
+    # Dockhand's log viewer says why the container is unhealthy and since
+    # when. The hourly checked= line is left out of the comparison, otherwise
+    # every run would print. $$ is compose's escape for a literal $.
+    command:
+      - sh
+      - -c
+      - >-
+        last=;
+        while :; do
+          cur=$$(grep -v '^checked=' /status/status 2>&1);
+          if [ "$$cur" != "$$last" ]; then
+            echo "--- changed, seen $$(date -Iseconds)"; cat /status/status 2>&1; last=$$cur;
+          fi;
+          sleep 60;
+        done
+    network_mode: none
+    read_only: true
+    user: "65534:65534"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      # Health changes are Dockhand events; keep this container off any
+      # notification channel. The point is a quiet indicator.
+      - dockhand.notify=false
+    volumes:
+      - {{ update_status_dir }}:/status:ro
+    healthcheck:
+      # The status file is the check's output, so the reason sits in the health
+      # log (docker inspect update-status). A file older than three hourly runs
+      # means the timer or the script has stopped — unhealthy too, rather than
+      # a stale "ok".
+      test:
+        - CMD-SHELL
+        - >-
+          cat /status/status &&
+          grep -qx 'state=ok' /status/status &&
+          { find /status/status -mmin -180 | grep -q . ||
+          { echo 'STALE: update-status.timer has not run for 3 hours'; exit 1; }; }
+      interval: 5m
+      timeout: 10s
+      # One failed check is enough: the result is computed, not flaky.
+      retries: 1

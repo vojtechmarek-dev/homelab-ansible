@@ -1,0 +1,110 @@
+---
+# Install every pending OS update and reboot the hosts that need it — one host
+# at a time, stopping at the first failure.
+#
+# unattended-upgrades (roles/base) already installs Debian's security fixes
+# daily, so after a kernel advisory the fixed kernel is usually on disk and only
+# the reboot is missing; the update-status container in Dockhand shows which
+# hosts (server_update_status.yml). This playbook adds the reboot, plus what
+# unattended-upgrades leaves alone on purpose: Docker's and Tailscale's
+# repositories. (homelab-pi runs plain Debian arm64, not Raspberry Pi OS, so
+# its kernel comes from Debian's security archive like everyone else's.)
+# server_basic_config.yml --tags update upgrades as well, but never reboots and
+# hits every host at once.
+#
+# Host order is the order in `hosts:` below — confirm it with --list-hosts:
+#   homelab-pi           least critical; proves the run works
+#   medialab             same Debian kernel as kuzelovlab, on the same Proxmox
+#                        host: if it does not come back, the run stops before
+#                        kuzelovlab is touched
+#   homelab-thinkcentre  site B's DNS, Caddy and both Borg repositories
+#   kuzelovlab           last: site A's DNS, Caddy, and the only remote route
+#                        into site A, the Proxmox host included. If it hangs on
+#                        boot while you are away, site A is out of reach until
+#                        the HAOS route is up or someone is on site. Away from
+#                        home, leave it out: --limit '!kuzelovlab'
+#
+# Run in daytime, away from Watchtower (03:00) and Borg (04:00, 05:00): a reboot
+# of thinkcentre during kuzelovlab's backup fails that night's run. A Docker
+# engine upgrade restarts every container on its host even when no reboot
+# follows.
+#
+#   ansible-playbook server_patch.yml --list-hosts
+#   ansible-playbook server_patch.yml --ask-vault-pass -K
+#   ansible-playbook server_patch.yml --ask-vault-pass -K -e patch_reboot=false
+
+- name: Patch OS packages and reboot where needed
+  hosts: homelab-pi:medialab:homelab-thinkcentre:kuzelovlab
+  become: true
+  gather_facts: false
+  serial: 1
+  # serial alone would carry on with the next host after a failure.
+  any_errors_fatal: true
+  vars:
+    patch_reboot: true
+  tasks:
+    - name: Upgrade all packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        # Every kernel ABI bump installs a new linux-image package beside the
+        # old one. apt keeps the running and the newest kernel and removes the
+        # rest, so /boot does not slowly fill up.
+        autoremove: true
+      # Detached and polled: upgrading Docker or Tailscale can drop an SSH
+      # session that runs over the tailnet, and an apt run that dies with its
+      # session can leave dpkg interrupted.
+      async: 3600
+      poll: 15
+
+    - name: Check whether an update asked for a reboot
+      ansible.builtin.stat:
+        path: /run/reboot-required
+      register: reboot_flag
+
+    - name: Decide on the reboot
+      ansible.builtin.set_fact:
+        patch_rebooting: "{{ reboot_flag.stat.exists and patch_reboot | bool }}"
+
+    - name: Reboot
+      ansible.builtin.reboot:
+        msg: "Rebooting to finish OS updates (server_patch.yml)"
+        # Generous: bare-metal POST plus every stack starting at once.
+        reboot_timeout: 900
+      when: patch_rebooting | bool
+
+    # The gate before the next host: SSH answering is not enough if a kernel
+    # change broke Docker networking and the stacks are crash-looping.
+    - name: Wait until Docker is up and no container is crash-looping
+      ansible.builtin.command: docker ps --quiet --filter status=restarting
+      register: restarting
+      changed_when: false
+      # Read-only, so it also runs under --check; otherwise it is skipped and
+      # `until` has no rc to test.
+      check_mode: false
+      until: restarting.rc == 0 and restarting.stdout == ""
+      retries: 18
+      delay: 10
+      when: patch_rebooting | bool
+
+    - name: Refresh the update-status indicator
+      ansible.builtin.systemd:
+        name: update-status.service
+        state: started
+      changed_when: false
+      # A host without server_update_status.yml has no such unit; that is fine.
+      failed_when: false
+
+    - name: Read the running kernel
+      ansible.builtin.command: uname -r
+      register: running_kernel
+      changed_when: false
+      check_mode: false
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} runs {{ running_kernel.stdout }};
+          reboot {{ 'done' if patch_rebooting | bool
+                    else ('STILL PENDING (patch_reboot=false)' if reboot_flag.stat.exists
+                          else 'not needed') }}

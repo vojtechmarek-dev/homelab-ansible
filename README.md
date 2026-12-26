@@ -291,7 +291,7 @@ use the same passphrase, stored in the vault as `secrets.borgbackup_password`.
 
 | Writer | Driver | Schedule | Sources | Destination |
 |---|---|---|---|---|
-| `kuzelovlab` | Borgmatic (Docker, `b3vis/borgmatic`) — `server_borgmatic.yml` | daily 04:00 | `/srv`, `/srv_fast`, `/mnt/samba_share` + pre-backup DB dumps (Authentik, Mealie, Seafile) to `/srv/database_dumps` | `ssh://borg@<thinkcentre TS IP>/mnt/backup_tank/kuzelovlab` (pushed over Tailscale) |
+| `kuzelovlab` | Borgmatic (Docker, `b3vis/borgmatic`) — `server_borgmatic.yml` | daily 04:00 | `/srv`, `/srv_fast`, `/mnt/samba_share` + pre-backup DB dumps (Authentik, Mealie, Seafile) to `/srv/database_dumps`, and a copy of Zendo's SQLite file next to the original | `ssh://borg@<thinkcentre TS IP>/mnt/backup_tank/kuzelovlab` (pushed over Tailscale) |
 | `homelab-thinkcentre` | Borgmatic (Docker) — `server_borgmatic.yml` | daily 05:00 | `/srv`, the host's `/etc` (mounted into the container at `/host/etc`, so stored as `host/etc`) + pre-backup DB dump (Journiv) to `/srv/database_dumps` | local `/mnt/backup_tank/local_borg_repo` |
 | `medialab` | `rsync` over SSH + cron — `server_medialab_config_sync.yml` | daily 02:30 | `/srv/medialab/config` + JellyStat dump to `/srv/medialab/db_dumps` | `kuzelovlab:/srv/medialab-backup`, which sits inside kuzelovlab's Borg source and therefore reaches the remote repo on the 04:00 run |
 
@@ -476,11 +476,18 @@ docker exec -i authentik-postgresql-1 psql -U authentik authentik   < /srv/datab
 docker exec -i mealie-postgres        sh -c 'psql -U $POSTGRES_USER $POSTGRES_DB' < /srv/database_dumps/mealie.sql
 docker exec -i seafile-mysql          sh -c 'mariadb -u root -p"$MYSQL_ROOT_PASSWORD"'         < /srv/database_dumps/seafile.sql
 
+# Zendo keeps its copy in its own data directory. Not optional, see below.
+docker compose --project-directory /srv/zendo stop zendo
+docker compose --project-directory /srv/zendo run --rm zendo sh -c 'rm -f /data/zendo.db* && cp /data/backup/zendo.db /data/zendo.db'
+docker compose --project-directory /srv/zendo up -d zendo
+
 # on homelab-thinkcentre
 docker exec -i journiv-postgres-db    psql -U journiv                                          < /srv/database_dumps/journiv.sql
 ```
 
 In normal restores the database container's data dir (`/srv/<service>/postgres` or `/srv_fast/<service>/postgres`) is already restored from Borg, so import is only a fallback.
+
+Zendo is the exception: always run its three commands after a restore. Borg reads `zendo.db` while the app is writing to it, so that file can be incomplete; only `data/backup/zendo.db`, written by the pre-backup hook, is consistent.
 
 ## What the backups do NOT cover
 

@@ -1,0 +1,7 @@
+[Unit]
+Description=Record whether this host needs OS patching (read by the update-status container)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/update-status
+Nice=10
